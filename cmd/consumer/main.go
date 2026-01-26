@@ -143,10 +143,10 @@ func main() {
 }
 
 func ensureGroup(ctx context.Context, rdb *redis.Client, stream, group, startID string) error {
-	// startID pode ser:
-	// "$" = começa do fim (só novas mensagens após o consumer iniciar)
-	// "0" = replays histórico completo desde o início
-	// Definido via STREAM_START_ID env var
+	// startID can be:
+	// "$" = start from end (only new messages after consumer starts)
+	// "0" = replay full history from beginning
+	// Set via STREAM_START_ID environment variable
 	log := logger.Logger()
 
 	err := rdb.XGroupCreateMkStream(ctx, stream, group, startID).Err()

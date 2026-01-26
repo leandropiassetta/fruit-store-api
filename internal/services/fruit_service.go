@@ -69,7 +69,7 @@ func (s *FruitService) Create(ctx context.Context, f *domain.Fruit) error {
 		return err
 	}
 
-	// qualquer mudança invalida a listagem
+	// Any change invalidates the list cache
 	if s.cache != nil {
 		_ = s.cache.InvalidateList(ctx)
 		logger.Debug(ctx, "fruit_service.cache_invalidated")

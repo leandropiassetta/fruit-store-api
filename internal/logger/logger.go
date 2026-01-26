@@ -12,10 +12,10 @@ const requestIDKey contextKey = "request_id"
 
 var log *slog.Logger
 
-// Re-exports de slog para uso comum
+// Re-exports of slog for common use
 type Attr = slog.Attr
 
-// Funções helper para criar atributos
+// Helper functions to create attributes
 var (
 	String = slog.String
 	Int    = slog.Int
@@ -24,7 +24,7 @@ var (
 	Any    = slog.Any
 )
 
-// Init initializa o logger estruturado com opções customizadas
+// Init initializes the structured logger with custom options
 func Init(level string) {
 	var logLevel slog.Level
 
@@ -51,12 +51,12 @@ func Init(level string) {
 	slog.SetDefault(log)
 }
 
-// WithRequestID retorna um contexto com request_id
+// WithRequestID returns a context with request_id
 func WithRequestID(ctx context.Context, requestID string) context.Context {
 	return context.WithValue(ctx, requestIDKey, requestID)
 }
 
-// GetRequestID extrai o request_id do contexto
+// GetRequestID extracts the request_id from context
 func GetRequestID(ctx context.Context) string {
 	if id, ok := ctx.Value(requestIDKey).(string); ok {
 		return id
@@ -64,7 +64,7 @@ func GetRequestID(ctx context.Context) string {
 	return ""
 }
 
-// Logger retorna o logger global
+// Logger returns the global logger
 func Logger() *slog.Logger {
 	if log == nil {
 		Init("info")
@@ -72,7 +72,7 @@ func Logger() *slog.Logger {
 	return log
 }
 
-// getAttrsWithRequestID retorna atributos com request_id se disponível
+// getAttrsWithRequestID returns attributes with request_id if available
 func getAttrsWithRequestID(ctx context.Context, attrs ...slog.Attr) []slog.Attr {
 	if requestID := GetRequestID(ctx); requestID != "" {
 		return append([]slog.Attr{slog.String("request_id", requestID)}, attrs...)
@@ -80,7 +80,7 @@ func getAttrsWithRequestID(ctx context.Context, attrs ...slog.Attr) []slog.Attr 
 	return attrs
 }
 
-// Info loga mensagem de informação
+// Info logs an information message
 func Info(ctx context.Context, msg string, attrs ...slog.Attr) {
 	logger := Logger()
 	allAttrs := getAttrsWithRequestID(ctx, attrs...)
