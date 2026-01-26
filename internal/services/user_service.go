@@ -17,6 +17,7 @@ var (
 	ErrInvalidRole       = errors.New("invalid role")
 	ErrInvalidUsername   = errors.New("invalid username")
 	ErrInvalidPassword   = errors.New("invalid password")
+	ErrHashingFailed     = errors.New("password hashing failed")
 )
 
 type UserService struct {
@@ -69,7 +70,7 @@ func (s *UserService) Create(ctx context.Context, username, password string, rol
 	hash, err := s.hasher.Hash(password)
 	if err != nil {
 		logger.Error(ctx, "user_service.password_hash_failed", logger.String("username", username), logger.Any("error", err))
-		return nil, err
+		return nil, ErrHashingFailed
 	}
 
 	now := time.Now()

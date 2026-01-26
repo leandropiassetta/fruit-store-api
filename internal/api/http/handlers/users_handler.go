@@ -37,14 +37,28 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	u, err := h.service.Create(ctx, req.Username, req.Password, domain.Role(req.Role))
 	if err != nil {
 		logger.Warn(ctx, "user_creation_failed", logger.String("username", req.Username), logger.Any("error", err))
+
+		// Validation errors (bad request)
+		if errors.Is(err, services.ErrInvalidUsername) ||
+			errors.Is(err, services.ErrInvalidPassword) ||
+			errors.Is(err, services.ErrInvalidRole) {
+			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid request parameters", nil)
+			return
+		}
+
+		// Conflict errors (duplicate resource)
 		if errors.Is(err, services.ErrUserAlreadyExists) {
 			httpx.WriteError(w, http.StatusConflict, httpx.ErrCodeConflict, "username already exists", nil)
 			return
 		}
-		if errors.Is(err, services.ErrInvalidRole) || errors.Is(err, services.ErrInvalidUsername) || errors.Is(err, services.ErrInvalidPassword) {
-			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid request parameters", nil)
+
+		// Infrastructure errors (server error)
+		if errors.Is(err, services.ErrHashingFailed) {
+			httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 			return
 		}
+
+		// Generic server error for any other DB/persistence errors
 		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
