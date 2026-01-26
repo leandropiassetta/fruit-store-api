@@ -411,8 +411,9 @@ func TestFruitHandler_Create_ServiceError(t *testing.T) {
 
 	handler.Create(w, req)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", w.Code)
+	// Infrastructure errors (like DB errors) should return 500, not 400
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
 	}
 }
 

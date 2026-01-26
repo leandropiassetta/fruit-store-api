@@ -47,8 +47,15 @@ func (h *FruitHandler) Create(w http.ResponseWriter, r *http.Request) {
 	logger.Debug(ctx, "creating_fruit", logger.String("name", f.Name), logger.Any("price", f.Price), logger.Int("quantity", f.QuantityInStock))
 
 	if err := h.service.Create(ctx, f); err != nil {
-		logger.Warn(ctx, "fruit_creation_failed", logger.String("fruit_id", f.ID), logger.String("name", f.Name), logger.Any("error", err))
-		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
+		// Check if it's a validation error from domain.Fruit.Validate()
+		if isValidationError(err) {
+			logger.Debug(ctx, "fruit_validation_failed", logger.String("fruit_id", f.ID), logger.String("name", f.Name), logger.Any("error", err))
+			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
+			return
+		}
+		// Otherwise, it's an infrastructure error
+		logger.Error(ctx, "fruit_creation_failed", logger.String("fruit_id", f.ID), logger.String("name", f.Name), logger.Any("error", err))
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
 
@@ -157,8 +164,15 @@ func (h *FruitHandler) Update(w http.ResponseWriter, r *http.Request, id string)
 			httpx.WriteError(w, http.StatusNotFound, httpx.ErrCodeNotFound, "fruit not found", nil)
 			return
 		}
-		logger.Warn(ctx, "fruit_update_failed", logger.String("fruit_id", id), logger.Any("error", err))
-		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
+		// Check if it's a validation error from domain.Fruit.Validate()
+		if isValidationError(err) {
+			logger.Debug(ctx, "fruit_validation_failed", logger.String("fruit_id", id), logger.Any("error", err))
+			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
+			return
+		}
+		// Otherwise, it's an infrastructure error
+		logger.Error(ctx, "fruit_update_failed", logger.String("fruit_id", id), logger.Any("error", err))
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
 
@@ -187,4 +201,20 @@ func (h *FruitHandler) Delete(w http.ResponseWriter, r *http.Request, id string)
 	logger.Info(ctx, "fruit_deleted", logger.String("fruit_id", id))
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// isValidationError checks if an error is from domain validation (fruit name, price, quantity)
+// These errors are caused by invalid input data, not infrastructure issues
+func isValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	// Validation errors from domain.Fruit.Validate():
+	// - "fruit name is required"
+	// - "fruit price must be greater than 0"
+	// - "fruit quantity cannot be negative"
+	errMsg := err.Error()
+	return errMsg == "fruit name is required" ||
+		errMsg == "fruit price must be greater than 0" ||
+		errMsg == "fruit quantity cannot be negative"
 }
