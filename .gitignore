@@ -1,0 +1,60 @@
+# Binaries
+api
+consumer
+seed
+*.exe
+*.exe~
+*.dll
+*.so
+*.so.*
+*.dylib
+
+# Test binaries
+*.test
+*.out
+
+# Output of the go coverage tool
+*.out
+coverage.out
+
+# Go workspace file
+go.work
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.iml
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Docker & volumes (local development)
+.docker/
+docker-volumes/
+
+# Build artifacts
+dist/
+build/
+bin/
+
+# Dependency caching
+vendor/
+
+# OS-specific
+Thumbs.db
+.DS_Store
+
+# IDE settings
+*.sublime-project
+*.sublime-workspace
