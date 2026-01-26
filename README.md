@@ -270,6 +270,18 @@ docker compose up --build
 
 ## 🚀 Como Rodar o Projeto
 
+### Quick Start (Makefile)
+
+```bash
+make dev          # Inicia tudo
+make test         # Roda testes
+make logs         # Mostra logs
+make down         # Para tudo
+make clean        # Remove containers e volumes
+```
+
+Ou execute manualmente:
+
 ### 1️⃣ Subir Tudo
 
 ```bash
