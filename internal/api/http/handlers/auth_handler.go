@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"fruit-store-api/internal/api/http/handlers/dto"
+	"fruit-store-api/internal/httpx"
 	"fruit-store-api/internal/logger"
 	"fruit-store-api/internal/services"
 )
@@ -18,10 +19,6 @@ func NewAuthHandler(auth *services.AuthService) *AuthHandler {
 	return &AuthHandler{auth: auth}
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -30,7 +27,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			logger.String("method", r.Method),
 			logger.String("expected", "POST"),
 		)
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeValidation, "method not allowed", nil)
 		return
 	}
 
@@ -39,7 +36,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		logger.Debug(ctx, "invalid_json_body", logger.Any("error", err))
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid json"})
+		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid json body", nil)
 		return
 	}
 
@@ -48,7 +45,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			logger.Bool("username_empty", req.Username == ""),
 			logger.Bool("password_empty", req.Password == ""),
 		)
-		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "username and password are required"})
+		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "username and password are required", nil)
 		return
 	}
 
@@ -58,25 +55,19 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidCredentials) {
 			logger.Info(ctx, "login_failed_invalid_credentials", logger.String("username", req.Username))
-			writeJSON(w, http.StatusUnauthorized, errorResponse{Error: "invalid credentials"})
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.ErrCodeUnauthorized, "invalid credentials", nil)
 			return
 		}
 		logger.Error(ctx, "login_failed", logger.Any("error", err), logger.String("username", req.Username))
-		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal error"})
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
 
 	logger.Info(ctx, "login_success", logger.String("username", req.Username))
 
-	writeJSON(w, http.StatusOK, dto.LoginResponse{
+	httpx.WriteJSON(w, http.StatusOK, dto.LoginResponse{
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   exp,
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

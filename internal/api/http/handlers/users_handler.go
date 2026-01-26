@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"fruit-store-api/internal/api/http/handlers/dto"
 	"fruit-store-api/internal/domain"
+	"fruit-store-api/internal/httpx"
 	"fruit-store-api/internal/logger"
 	"fruit-store-api/internal/services"
 )
@@ -26,7 +28,7 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		logger.Debug(ctx, "invalid_user_body", logger.Any("error", err))
-		http.Error(w, "invalid body", http.StatusBadRequest)
+		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid request body", nil)
 		return
 	}
 
@@ -35,15 +37,21 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	u, err := h.service.Create(ctx, req.Username, req.Password, domain.Role(req.Role))
 	if err != nil {
 		logger.Warn(ctx, "user_creation_failed", logger.String("username", req.Username), logger.Any("error", err))
-		http.Error(w, err.Error(), http.StatusConflict)
+		if errors.Is(err, services.ErrUserAlreadyExists) {
+			httpx.WriteError(w, http.StatusConflict, httpx.ErrCodeConflict, "username already exists", nil)
+			return
+		}
+		if errors.Is(err, services.ErrInvalidRole) {
+			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid role", nil)
+			return
+		}
+		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
 		return
 	}
 
 	logger.Info(ctx, "user_created", logger.String("user_id", u.ID), logger.String("username", u.Username), logger.String("role", string(u.Role)))
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(dto.UserResponse{
+	httpx.WriteSuccess(w, http.StatusCreated, dto.UserResponse{
 		ID:        u.ID,
 		Username:  u.Username,
 		Role:      string(u.Role),
@@ -61,7 +69,7 @@ func (h *UsersHandler) List(w http.ResponseWriter, r *http.Request) {
 	users, err := h.service.List(ctx)
 	if err != nil {
 		logger.Error(ctx, "user_list_failed", logger.Any("error", err))
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
 
@@ -78,6 +86,5 @@ func (h *UsersHandler) List(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
+	httpx.WriteSuccess(w, http.StatusOK, resp)
 }

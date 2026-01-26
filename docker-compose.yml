@@ -133,8 +133,6 @@ services:
         "up"
       ]
 
-
-
 volumes:
   api_pg_data:
   consumer_pg_data:
