@@ -41,11 +41,11 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusConflict, httpx.ErrCodeConflict, "username already exists", nil)
 			return
 		}
-		if errors.Is(err, services.ErrInvalidRole) {
-			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid role", nil)
+		if errors.Is(err, services.ErrInvalidRole) || errors.Is(err, services.ErrInvalidUsername) || errors.Is(err, services.ErrInvalidPassword) {
+			httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, "invalid request parameters", nil)
 			return
 		}
-		httpx.WriteError(w, http.StatusBadRequest, httpx.ErrCodeValidation, err.Error(), nil)
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.ErrCodeInternalServer, "internal server error", nil)
 		return
 	}
 

@@ -102,7 +102,75 @@ Cache aplicado estrategicamente no endpoint **GET /fruits**:
 
 ---
 
-## 📨 Comunicação Assíncrona com Redis Streams
+## � Respostas JSON Padronizadas
+
+A partir da v1.1.0, todas as respostas HTTP seguem um formato **padronizado** para melhor consistência:
+
+### ✅ Resposta de Sucesso
+
+```json
+{
+  "data": {
+    // ... conteúdo específico da resposta
+  }
+}
+```
+
+**Exemplos:**
+
+- **Login:** `{ "data": { "access_token": "...", "token_type": "Bearer", "expires_in": 3600 } }`
+- **Criar usuário:** `{ "data": { "id": "...", "username": "...", "role": "..." } }`
+- **Listar frutas:** `{ "data": [ { "id": "...", "name": "...", ... }, ... ] }`
+
+### ❌ Resposta de Erro
+
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Descrição do erro",
+    "details": null
+  }
+}
+```
+
+**Códigos de Erro Padrão:**
+
+| Código | Status HTTP | Descrição |
+|--------|-----------|-----------|
+| `VALIDATION_ERROR` | 400 | Validação falhou (campo inválido) |
+| `UNAUTHORIZED` | 401 | Token inválido ou ausente |
+| `FORBIDDEN` | 403 | Permissão insuficiente |
+| `NOT_FOUND` | 404 | Recurso não encontrado |
+| `CONFLICT` | 409 | Conflito (ex: usuário já existe) |
+| `INTERNAL_SERVER_ERROR` | 500 | Erro no servidor |
+
+**Exemplos:**
+
+```json
+{
+  "error": {
+    "code": "UNAUTHORIZED",
+    "message": "invalid or expired token"
+  }
+}
+```
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "invalid request parameters",
+    "details": { "field": "username" }
+  }
+}
+```
+
+**Implementação:** [internal/httpx/response.go](internal/httpx/response.go)
+
+---
+
+## �📨 Comunicação Assíncrona com Redis Streams
 
 Um dos pontos diferenciais do projeto! Quando um novo usuário é criado, um evento é publicado para processamento assíncrono:
 
@@ -225,9 +293,11 @@ curl -s -X POST http://localhost:8080/auth/login \
 Resposta:
 ```json
 {
-  "access_token": "eyJhbGciOiJIUzI1NiIs...",
-  "token_type": "Bearer",
-  "expires_in": 3600
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIs...",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  }
 }
 ```
 
@@ -252,11 +322,13 @@ curl -X POST http://localhost:8080/users \
 Resposta:
 ```json
 {
-  "id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-  "username": "bob",
-  "role": "user",
-  "created_at": "2026-01-26T10:30:45Z",
-  "updated_at": "2026-01-26T10:30:45Z"
+  "data": {
+    "id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "username": "bob",
+    "role": "user",
+    "created_at": "2026-01-26T10:30:45Z",
+    "updated_at": "2026-01-26T10:30:45Z"
+  }
 }
 ```
 
@@ -286,16 +358,18 @@ curl http://localhost:8080/fruits \
 
 Resposta (com cache):
 ```json
-[
-  {
-    "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-    "name": "banana",
-    "price": 3.50,
-    "quantity": 10,
-    "created_at": "2026-01-26T10:32:15Z",
-    "updated_at": "2026-01-26T10:32:15Z"
-  }
-]
+{
+  "data": [
+    {
+      "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
+      "name": "banana",
+      "price": 3.50,
+      "quantity": 10,
+      "created_at": "2026-01-26T10:32:15Z",
+      "updated_at": "2026-01-26T10:32:15Z"
+    }
+  ]
+}
 ```
 
 ### 6️⃣ Listar Usuários (Admin)
@@ -325,12 +399,14 @@ curl -X POST http://localhost:8080/fruits \
 Resposta (201 Created):
 ```json
 {
-  "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-  "name": "maçã",
-  "price": 2.50,
-  "quantity": 15,
-  "created_at": "2026-01-26T10:35:00Z",
-  "updated_at": "2026-01-26T10:35:00Z"
+  "data": {
+    "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
+    "name": "maçã",
+    "price": 2.50,
+    "quantity": 15,
+    "created_at": "2026-01-26T10:35:00Z",
+    "updated_at": "2026-01-26T10:35:00Z"
+  }
 }
 ```
 
@@ -347,8 +423,10 @@ curl -X GET http://localhost:8080/fruits \
 Resposta (401 Unauthorized):
 ```json
 {
-  "error": "Unauthorized",
-  "message": "invalid or expired token"
+  "error": {
+    "code": "UNAUTHORIZED",
+    "message": "invalid or expired token"
+  }
 }
 ```
 
@@ -361,8 +439,10 @@ curl -X GET http://localhost:8080/fruits
 Resposta (401 Unauthorized):
 ```json
 {
-  "error": "Unauthorized",
-  "message": "missing authorization header"
+  "error": {
+    "code": "UNAUTHORIZED",
+    "message": "missing authorization header"
+  }
 }
 ```
 
@@ -400,8 +480,10 @@ curl -X POST http://localhost:8080/fruits \
 Resposta (403 Forbidden):
 ```json
 {
-  "error": "Forbidden",
-  "message": "insufficient permissions for this operation"
+  "error": {
+    "code": "FORBIDDEN",
+    "message": "insufficient permissions for this operation"
+  }
 }
 ```
 
@@ -426,12 +508,14 @@ curl -X PUT http://localhost:8080/fruits/$FRUIT_ID \
 Resposta (200 OK):
 ```json
 {
-  "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-  "name": "maçã verde",
-  "price": 2.75,
-  "quantity": 20,
-  "created_at": "2026-01-26T10:35:00Z",
-  "updated_at": "2026-01-26T11:00:00Z"
+  "data": {
+    "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
+    "name": "maçã verde",
+    "price": 2.75,
+    "quantity": 20,
+    "created_at": "2026-01-26T10:35:00Z",
+    "updated_at": "2026-01-26T11:00:00Z"
+  }
 }
 ```
 
@@ -460,8 +544,10 @@ curl http://localhost:8080/fruits/$FRUIT_ID \
 Resposta (404 Not Found):
 ```json
 {
-  "error": "Not Found",
-  "message": "fruit not found"
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "fruit not found"
+  }
 }
 ```
 
@@ -484,8 +570,10 @@ curl -X PUT http://localhost:8080/fruits/$FRUIT_ID \
 Resposta (403 Forbidden):
 ```json
 {
-  "error": "Forbidden",
-  "message": "insufficient permissions for this operation"
+  "error": {
+    "code": "FORBIDDEN",
+    "message": "insufficient permissions for this operation"
+  }
 }
 ```
 
@@ -498,8 +586,10 @@ curl -X DELETE http://localhost:8080/fruits/$FRUIT_ID \
 Resposta (403 Forbidden):
 ```json
 {
-  "error": "Forbidden",
-  "message": "insufficient permissions for this operation"
+  "error": {
+    "code": "FORBIDDEN",
+    "message": "insufficient permissions for this operation"
+  }
 }
 ```
 
@@ -876,13 +966,14 @@ golang-migrate               // Migrations
 - [x] Migrations versionadas
 - [x] Docker Compose completo
 - [x] Seed idempotente
+- [x] Respostas JSON padronizadas (httpx package)
+- [x] Logging estruturado (slog - Go 1.21 stdlib)
 
 ### 🔮 Possíveis Melhorias
 
-- [ ] Tests mais abrangentes (coverage 80%+)
+- [ ] Coverage de testes 80%+
 - [ ] OpenAPI/Swagger docs
-- [ ] Rate limiting
-- [ ] Logging estruturado (structured logging)
+- [ ] Rate limiting middleware
 - [ ] Tracing distribuído (Jaeger)
 - [ ] GraphQL API (alternativa ao REST)
 

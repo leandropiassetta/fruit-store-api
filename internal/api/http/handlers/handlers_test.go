@@ -432,11 +432,12 @@ func TestFruitHandler_List_Success(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 
-	var resp []dto.FruitResponse
-	json.NewDecoder(w.Body).Decode(&resp)
+	var respWrapper map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&respWrapper)
 
-	if len(resp) != 2 {
-		t.Fatalf("expected 2 fruits, got %d", len(resp))
+	data := respWrapper["data"].([]interface{})
+	if len(data) != 2 {
+		t.Fatalf("expected 2 fruits, got %d", len(data))
 	}
 }
 
@@ -610,7 +611,15 @@ func TestUsersHandler_Create_InvalidJSON(t *testing.T) {
 }
 
 func TestUsersHandler_Create_ValidationError(t *testing.T) {
-	userService := services.NewUserService()
+	mockWriter := &mockUserWriter{}
+	mockHasher := &mockPasswordHasher{}
+	mockPublisher := &mockPublisher{}
+
+	userService := services.NewUserService(
+		services.WithUserWriter(mockWriter),
+		services.WithHasher(mockHasher),
+		services.WithPublisher(mockPublisher),
+	)
 	handler := NewUsersHandler(userService)
 
 	body := dto.CreateUserRequest{
@@ -625,8 +634,8 @@ func TestUsersHandler_Create_ValidationError(t *testing.T) {
 
 	handler.Create(w, req)
 
-	if w.Code != http.StatusConflict {
-		t.Fatalf("expected status 409, got %d", w.Code)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", w.Code)
 	}
 }
 
@@ -683,8 +692,8 @@ func TestUsersHandler_Create_ServerError(t *testing.T) {
 
 	handler.Create(w, req)
 
-	if w.Code != http.StatusConflict {
-		t.Fatalf("expected status 409, got %d", w.Code)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
 	}
 }
 
@@ -708,11 +717,12 @@ func TestUsersHandler_List_Success(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 
-	var resp []dto.UserResponse
-	json.NewDecoder(w.Body).Decode(&resp)
+	var respWrapper map[string]interface{}
+	json.NewDecoder(w.Body).Decode(&respWrapper)
 
-	if len(resp) != 2 {
-		t.Fatalf("expected 2 users, got %d", len(resp))
+	data := respWrapper["data"].([]interface{})
+	if len(data) != 2 {
+		t.Fatalf("expected 2 users, got %d", len(data))
 	}
 }
 
