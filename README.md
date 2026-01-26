@@ -676,7 +676,7 @@ O consumer processa eventos e persiste na tabela `user_audit` do banco separado:
 **Listar todos os registros auditados:**
 
 ```bash
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT * FROM user_audit ORDER BY created_at DESC;"
+docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT * FROM user_audit ORDER BY created_at DESC;"
 ```
 
 Resultado:
@@ -691,7 +691,7 @@ Resultado:
 **Contar total de usuários auditados:**
 
 ```bash
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT COUNT(*) FROM user_audit;"
+docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT COUNT(*) FROM user_audit;"
 ```
 
 Resultado:
@@ -705,7 +705,7 @@ Resultado:
 **Filtrar por role:**
 
 ```bash
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT username, role, created_at FROM user_audit WHERE role = 'admin' ORDER BY created_at DESC;"
+docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT username, role, created_at FROM user_audit WHERE role = 'admin' ORDER BY created_at DESC;"
 ```
 
 ### 🔗 Verificar Consumer Group

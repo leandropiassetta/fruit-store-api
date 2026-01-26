@@ -65,7 +65,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	logger.Info(ctx, "login_success", logger.String("username", req.Username))
 
-	httpx.WriteJSON(w, http.StatusOK, dto.LoginResponse{
+	httpx.WriteSuccess(w, http.StatusOK, dto.LoginResponse{
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   exp,

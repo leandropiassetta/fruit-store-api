@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"fruit-store-api/internal/httpx"
 	"net/http"
 	"strings"
 
@@ -40,7 +41,7 @@ func (a *JWTAuth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
 		if h == "" || !strings.HasPrefix(h, "Bearer ") {
-			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.ErrCodeUnauthorized, "missing authorization header", nil)
 			return
 		}
 
@@ -53,20 +54,20 @@ func (a *JWTAuth) Middleware(next http.Handler) http.Handler {
 			return a.secret, nil
 		})
 		if err != nil || token == nil || !token.Valid {
-			http.Error(w, "invalid token", http.StatusUnauthorized)
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.ErrCodeUnauthorized, "invalid or expired token", nil)
 			return
 		}
 
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
-			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.ErrCodeUnauthorized, "invalid token claims", nil)
 			return
 		}
 
 		sub, _ := claims["sub"].(string)
 		role, _ := claims["role"].(string)
 		if sub == "" || role == "" {
-			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.ErrCodeUnauthorized, "invalid token claims", nil)
 			return
 		}
 
