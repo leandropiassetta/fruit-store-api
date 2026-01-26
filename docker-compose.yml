@@ -1,0 +1,140 @@
+services:
+  api-postgres:
+    image: postgres:16
+    container_name: api-postgres
+    environment:
+      POSTGRES_DB: fruit_store
+      POSTGRES_USER: fruit_user
+      POSTGRES_PASSWORD: fruit_pass
+    volumes:
+      - api_pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fruit_user -d fruit_store"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  consumer-postgres:
+    image: postgres:16
+    container_name: consumer-postgres
+    environment:
+      POSTGRES_DB: user_audit
+      POSTGRES_USER: audit_user
+      POSTGRES_PASSWORD: audit_pass
+    volumes:
+      - consumer_pg_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audit_user -d user_audit"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: migrate/migrate:v4.19.1
+    container_name: migrate
+    depends_on:
+      api-postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations
+    command:
+      [
+        "-path", "/migrations",
+        "-database", "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable",
+        "up"
+      ]
+    restart: "no"
+
+  seed:
+    build:
+      context: .
+      dockerfile: ./build/seed/Dockerfile
+    container_name: seed
+    environment:
+      DB_DSN: "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
+      ADMIN_USERNAME: "admin"
+      ADMIN_PASSWORD: "admin123"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: ./build/api/Dockerfile
+    container_name: api
+    environment:
+      DB_DSN: "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
+      REDIS_ADDR: "redis:6379"
+      USER_CREATED_STREAM: "stream:user.created"
+      PORT: "8080"
+      JWT_SECRET: "dev-secret-change-me"
+      JWT_TTL: "1h"
+    depends_on:
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+      api-postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    restart: always
+
+  consumer:
+    build:
+      context: .
+      dockerfile: ./build/consumer/Dockerfile
+    container_name: consumer
+    environment:
+      AUDIT_DB_DSN: "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable"
+      REDIS_ADDR: "redis:6379"
+      USER_CREATED_STREAM: "stream:user.created"
+      USER_CREATED_GROUP: "group:user-audit"
+      USER_CREATED_CONSUMER: "consumer-1"
+    depends_on:
+      redis:
+        condition: service_healthy
+      consumer-postgres:
+        condition: service_healthy
+      consumer-migrate:
+        condition: service_completed_successfully
+    restart: always
+
+
+  consumer-migrate:
+    image: migrate/migrate:v4.19.1
+    container_name: consumer-migrate
+    depends_on:
+      consumer-postgres:
+        condition: service_healthy
+    volumes:
+      - ./consumer_migrations:/migrations
+    command:
+      [
+        "-path", "/migrations",
+        "-database", "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable",
+        "up"
+      ]
+
+
+
+volumes:
+  api_pg_data:
+  consumer_pg_data:
