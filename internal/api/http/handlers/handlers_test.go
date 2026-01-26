@@ -196,11 +196,13 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 
-	var resp dto.LoginResponse
-	json.NewDecoder(w.Body).Decode(&resp)
+	var respWrapper struct {
+		Data dto.LoginResponse `json:"data"`
+	}
+	json.NewDecoder(w.Body).Decode(&respWrapper)
 
-	if resp.AccessToken != "valid_token" {
-		t.Fatalf("expected token 'valid_token', got %s", resp.AccessToken)
+	if respWrapper.Data.AccessToken != "valid_token" {
+		t.Fatalf("expected token 'valid_token', got %s", respWrapper.Data.AccessToken)
 	}
 }
 

@@ -154,7 +154,7 @@ func ensureGroup(ctx context.Context, rdb *redis.Client, stream, group, startID 
 		log.Info("consumer_group_created", slog.String("group", group), slog.String("startID", startID))
 		return nil
 	}
-	if err != nil && strings.Contains(err.Error(), "BUSYGROUP") {
+	if strings.Contains(err.Error(), "BUSYGROUP") {
 		log.Debug("consumer_group_already_exists", slog.String("group", group))
 		return nil
 	}

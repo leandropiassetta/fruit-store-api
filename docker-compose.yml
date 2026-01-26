@@ -44,20 +44,20 @@ services:
       timeout: 5s
       retries: 20
 
-  migrate:
+  migrate-api:
     image: migrate/migrate:v4.19.1
-    container_name: migrate
+    container_name: migrate-api
     depends_on:
       api-postgres:
         condition: service_healthy
     volumes:
       - ./migrations:/migrations
     command:
-      [
-        "-path", "/migrations",
-        "-database", "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable",
-        "up"
-      ]
+      - "-path"
+      - "/migrations"
+      - "-database"
+      - "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
+      - "up"
     restart: "no"
 
   seed:
@@ -70,7 +70,7 @@ services:
       ADMIN_USERNAME: "admin"
       ADMIN_PASSWORD: "admin123"
     depends_on:
-      migrate:
+      migrate-api:
         condition: service_completed_successfully
     restart: "no"
 
@@ -117,7 +117,6 @@ services:
         condition: service_completed_successfully
     restart: always
 
-
   consumer-migrate:
     image: migrate/migrate:v4.19.1
     container_name: consumer-migrate
@@ -127,11 +126,12 @@ services:
     volumes:
       - ./consumer_migrations:/migrations
     command:
-      [
-        "-path", "/migrations",
-        "-database", "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable",
-        "up"
-      ]
+      - "-path"
+      - "/migrations"
+      - "-database"
+      - "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable"
+      - "up"
+    restart: "no"
 
 volumes:
   api_pg_data:
