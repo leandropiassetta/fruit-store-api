@@ -67,7 +67,10 @@ func main() {
 
 	hasher := security.NewBcryptHasher()
 	jwtp := auth.NewJWTProvider(jwtSecret, jwtTTL)
-	publisher := events.NewRedisStreamsPublisher(rdb, stream)
+	publisher := events.NewRedisStreamsPublisher(rdb,
+		events.WithStreamName(stream),
+		events.WithMaxLenApprox(1000),
+	)
 
 	fruitCache := fruitcache.NewFruitCache(rdb,
 		fruitcache.WithTTL(30*time.Second),
