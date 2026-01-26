@@ -69,7 +69,10 @@ func main() {
 	jwtp := auth.NewJWTProvider(jwtSecret, jwtTTL)
 	publisher := events.NewRedisStreamsPublisher(rdb, stream)
 
-	fruitCache := fruitcache.NewFruitCache(rdb)
+	fruitCache := fruitcache.NewFruitCache(rdb,
+		fruitcache.WithTTL(30*time.Second),
+		fruitcache.WithKeyPrefix("cache:fruits:list:v1"),
+	)
 	log.Debug("api_adapters_initialized")
 
 	// -------------------------

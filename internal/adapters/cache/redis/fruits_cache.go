@@ -12,22 +12,51 @@ import (
 )
 
 type FruitCache struct {
-	rdb *goredis.Client
-	key string
+	rdb        *goredis.Client
+	key        string
+	defaultTTL time.Duration
 }
 
 var _ ports.FruitCache = (*FruitCache)(nil)
 
-const defaultFruitListCacheKey = "cache:fruits:list:v1"
+const (
+	defaultFruitListCacheKey = "cache:fruits:list:v1"
+	defaultFruitCacheTTL     = 30 * time.Second
+)
 
-func NewFruitCache(rdb *goredis.Client) *FruitCache {
-	return &FruitCache{
-		rdb: rdb,
-		key: defaultFruitListCacheKey,
+// FruitCacheOpt is a functional option for FruitCache configuration
+type FruitCacheOpt func(*FruitCache)
+
+// WithTTL sets the default TTL for fruit list cache entries
+func WithTTL(ttl time.Duration) FruitCacheOpt {
+	return func(c *FruitCache) {
+		c.defaultTTL = ttl
 	}
 }
 
-// GetList retorna (fruits, hit, err)
+// WithKeyPrefix sets a custom cache key for fruit list
+func WithKeyPrefix(prefix string) FruitCacheOpt {
+	return func(c *FruitCache) {
+		c.key = prefix
+	}
+}
+
+// NewFruitCache creates a new Redis-based fruit cache with optional configuration
+func NewFruitCache(rdb *goredis.Client, opts ...FruitCacheOpt) *FruitCache {
+	cache := &FruitCache{
+		rdb:        rdb,
+		key:        defaultFruitListCacheKey,
+		defaultTTL: defaultFruitCacheTTL,
+	}
+
+	for _, opt := range opts {
+		opt(cache)
+	}
+
+	return cache
+}
+
+// GetList returns (fruits, hit, err)
 func (c *FruitCache) GetList(ctx context.Context) ([]domain.Fruit, bool, error) {
 	raw, err := c.rdb.Get(ctx, c.key).Result()
 	if err != nil {
@@ -39,7 +68,7 @@ func (c *FruitCache) GetList(ctx context.Context) ([]domain.Fruit, bool, error) 
 
 	var fruits []domain.Fruit
 	if err := json.Unmarshal([]byte(raw), &fruits); err != nil {
-		// dado corrompido no cache: invalida e trata como miss
+		// Corrupted cache data: invalidate and treat as miss
 		_ = c.rdb.Del(ctx, c.key).Err()
 		return nil, false, nil
 	}
