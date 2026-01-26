@@ -54,7 +54,18 @@ func (h *FruitHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	logger.Info(ctx, "fruit_created", logger.String("fruit_id", f.ID), logger.String("name", f.Name))
 
-	w.WriteHeader(http.StatusCreated)
+	// Set Location header (REST best practice)
+	w.Header().Set("Location", "/fruits/"+f.ID)
+
+	// Return created resource
+	httpx.WriteSuccess(w, http.StatusCreated, dto.FruitResponse{
+		ID:              f.ID,
+		Name:            f.Name,
+		Price:           f.Price,
+		QuantityInStock: f.QuantityInStock,
+		CreatedAt:       f.CreatedAt,
+		UpdatedAt:       f.UpdatedAt,
+	})
 }
 
 // GET /fruits (admin, user) — com cache
