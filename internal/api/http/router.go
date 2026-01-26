@@ -6,6 +6,7 @@ import (
 
 	"fruit-store-api/internal/api/http/handlers"
 	"fruit-store-api/internal/api/http/middleware"
+	"fruit-store-api/internal/httpx"
 )
 
 func NewRouter(
@@ -39,7 +40,7 @@ func NewRouter(
 		case http.MethodGet:
 			usersHandler.List(w, r)
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeMethodNotAllowed, "method not allowed", nil)
 		}
 	}))))
 
@@ -55,7 +56,7 @@ func NewRouter(
 		case http.MethodPost:
 			admin(http.HandlerFunc(fruitHandler.Create)).ServeHTTP(w, r)
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeMethodNotAllowed, "method not allowed", nil)
 		}
 	})))
 
@@ -87,7 +88,7 @@ func NewRouter(
 			})).ServeHTTP(w, r)
 
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeMethodNotAllowed, "method not allowed", nil)
 		}
 	})))
 

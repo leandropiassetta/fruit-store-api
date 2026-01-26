@@ -49,10 +49,11 @@ func WriteSuccess(w http.ResponseWriter, status int, data interface{}) {
 
 // Common error codes
 const (
-	ErrCodeValidation     = "VALIDATION_ERROR"
-	ErrCodeUnauthorized   = "UNAUTHORIZED"
-	ErrCodeForbidden      = "FORBIDDEN"
-	ErrCodeNotFound       = "NOT_FOUND"
-	ErrCodeConflict       = "CONFLICT"
-	ErrCodeInternalServer = "INTERNAL_SERVER_ERROR"
+	ErrCodeValidation       = "VALIDATION_ERROR"
+	ErrCodeUnauthorized     = "UNAUTHORIZED"
+	ErrCodeForbidden        = "FORBIDDEN"
+	ErrCodeNotFound         = "NOT_FOUND"
+	ErrCodeConflict         = "CONFLICT"
+	ErrCodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	ErrCodeInternalServer   = "INTERNAL_SERVER_ERROR"
 )

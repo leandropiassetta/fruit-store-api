@@ -27,7 +27,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			logger.String("method", r.Method),
 			logger.String("expected", "POST"),
 		)
-		httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeValidation, "method not allowed", nil)
+		httpx.WriteError(w, http.StatusMethodNotAllowed, httpx.ErrCodeMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
