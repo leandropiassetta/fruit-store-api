@@ -1,1005 +1,324 @@
-# 🍎 Fruit Store API — Go + Clean Architecture
+# Fruit Store API
 
-Uma API RESTful completa para uma loja de frutas, desenvolvida em **Go** seguindo princípios de **Clean Architecture / Hexagonal**, com autenticação JWT, cache distribuído via Redis, persistência em PostgreSQL e comunicação assíncrona via Redis Streams.
+Fruit Store API is a Go REST API organized with Clean Architecture and hexagonal architecture principles. It uses PostgreSQL for persistence, Redis for list caching, Redis Streams for asynchronous user-audit processing, JWT authentication with role-based access control (RBAC), Docker Compose for local orchestration, and automated tests for the application and adapter layers.
 
-Além da API principal, há um microserviço consumidor responsável por processar eventos de criação de usuários de forma **completamente desacoplada**.
+The repository contains three Go entrypoints: the HTTP API, an asynchronous Redis Streams consumer, and an idempotent administrator seed command.
 
----
+## Highlights
 
-## 📐 Arquitetura
+- Clean Architecture boundaries built around domain entities, application services, ports, and infrastructure adapters.
+- PostgreSQL repositories for users and fruits, with versioned migrations.
+- A separate PostgreSQL database for user-audit records consumed from Redis Streams.
+- Redis-backed caching for the fruit list, including invalidation after writes.
+- Redis Streams publisher, consumer group processing, acknowledgement, and a dead-letter stream.
+- HS256 JWT authentication and `admin`/`user` role enforcement.
+- Standard JSON success and error envelopes.
+- Structured JSON logging with request IDs.
+- Multi-stage Docker builds with non-root distroless runtime images.
+- Unit and adapter tests using in-memory fakes and SQL mocks.
+- GitHub Actions validation with `go vet` and `go test`.
 
-O projeto segue **Clean Architecture / Hexagonal Architecture**, mantendo uma separação clara de responsabilidades e garantindo que as dependências apontam sempre para dentro:
+## Architecture
 
-```
+Dependencies point toward the domain and application layers. HTTP, PostgreSQL, Redis, JWT, and bcrypt are adapters wired at the application entrypoints.
+
+```text
 fruit-store-api/
-├── cmd/
-│   ├── api/                 # 🚀 Entrypoint da API HTTP
-│   ├── consumer/            # 🔄 Microserviço consumer (eventos)
-│   └── seed/                # 🌱 Seed inicial (usuário admin)
-├── internal/
-│   ├── domain/              # 📦 Entidades e regras de negócio
-│   ├── services/            # ⚙️ Casos de uso (application layer)
-│   ├── ports/               # 🔌 Interfaces (contracts)
-│   ├── adapters/
-│   │   ├── repositories/    # 📊 PostgreSQL / Memory
-│   │   ├── auth/            # 🔐 JWT
-│   │   ├── security/        # 🔒 Hashing (bcrypt)
-│   │   └── events/          # 📡 Redis Streams
-│   └── api/
-│       ├── http/
-│       │   ├── handlers/    # 🎯 HTTP Handlers + DTOs
-│       │   ├── middleware/  # 🛡️ JWT / Role-based
-│       │   └── router.go    # 🗺️ Roteador
-├── migrations/              # 📝 Migrations Postgres (API)
-├── consumer_migrations/     # 📝 Migrations Postgres (Consumer)
-├── docker-compose.yml       # 🐳 Orquestração de serviços
-└── go.mod                   # 📦 Dependências
-
+|-- cmd/
+|   |-- api/                    # HTTP API composition root
+|   |-- consumer/               # Redis Streams audit consumer
+|   `-- seed/                   # Idempotent local admin seed
+|-- internal/
+|   |-- domain/                 # User, role, and fruit entities
+|   |-- services/               # Application use cases
+|   |-- ports/                  # Repository, cache, auth, and event contracts
+|   |-- adapters/
+|   |   |-- auth/               # JWT provider
+|   |   |-- cache/redis/        # Fruit list cache
+|   |   |-- events/             # Redis Streams publisher
+|   |   |-- repositories/       # PostgreSQL and in-memory repositories
+|   |   `-- security/           # bcrypt password hashing
+|   |-- api/http/               # Router, handlers, DTOs, and middleware
+|   |-- httpx/                  # Standard HTTP response envelopes
+|   `-- logger/                 # Structured logging and request IDs
+|-- migrations/                 # API database migrations
+|-- consumer_migrations/        # Audit database migrations
+|-- build/                      # API, consumer, and seed Dockerfiles
+`-- docker-compose.yml          # Local service orchestration
 ```
 
-### 🏗️ Princípios Aplicados
+### Request path
 
-- ✅ **Dependências apontam para dentro** — Domain nunca conhece HTTP, banco ou Redis
-- ✅ **Infraestrutura é detalhe** — Substituível sem mexer no core
-- ✅ **Services concentram regras de negócio** — Lógica centralizada
-- ✅ **Fácil testabilidade** — Repos em memória para testes
-- ✅ **Inversão de controle** — Injeção de dependências via interfaces
-
----
-
-## 🔐 Autenticação e Autorização
-
-### Autenticação via JWT
-
-- Login retorna token Bearer com expiração
-- Token incluído no header `Authorization: Bearer <TOKEN>`
-- Validação em middleware antes de cada rota protegida
-
-### Autorização baseada em Roles
-
-| Role | Permissões |
-|------|-----------|
-| **admin** | ✅ CRUD completo de frutas + gestão de usuários |
-| **user** | ✅ Leitura de frutas apenas |
-
-Implementado via middleware `RequireAdmin` que valida role antes de executar handler.
-
----
-
-## ⚡ Cache com Redis
-
-Cache aplicado estrategicamente no endpoint **GET /fruits**:
-
-- **TTL configurável** — Padrão: 30 segundos
-- **Invalidação automática** em operações de escrita:
-  - `POST /fruits` (create)
-  - `PUT /fruits/{id}` (update)
-  - `DELETE /fruits/{id}` (delete)
-
-### Arquitetura do Cache
-
-```
-┌─────────────────┐
-│   HTTP Request  │
-└────────┬────────┘
-         │
-    ┌────▼──────────┐
-    │ Handler       │
-    └────┬──────────┘
-         │
-    ┌────▼──────────────┐
-    │ Service           │
-    │ (Business Logic)  │ ◄── Cache checked/invalidated here
-    └────┬──────────────┘
-         │
-    ┌────▼──────────────┐
-    │ Repository        │
-    │ (Data Access)     │
-    └─────────────────┘
+```text
+HTTP request -> router/middleware -> handler -> service -> port -> adapter
 ```
 
-> **Importante:** Cache é tratado no **Service**, não no handler. Assim, cache segue as regras de negócio e pode ser testado isoladamente.
+Domain validation and orchestration remain in the core layers. Handlers translate HTTP input and errors, while adapters implement persistence, caching, password hashing, token generation, and event publishing.
 
----
+## Data, cache, and asynchronous processing
 
-## � Respostas JSON Padronizadas
+### PostgreSQL
 
-A partir da v1.1.0, todas as respostas HTTP seguem um formato **padronizado** para melhor consistência:
+Docker Compose starts two isolated PostgreSQL services:
 
-### ✅ Resposta de Sucesso
+- The API database stores `users` and `fruits`.
+- The consumer database stores the `user_audit` projection.
+
+The `migrate-api` and `consumer-migrate` services apply the SQL migrations before dependent application services start.
+
+### Redis cache
+
+`GET /fruits` uses a cache-aside flow with a 30-second TTL. Successful create, update, and delete operations invalidate the list cache. Cache read or write failures do not replace the PostgreSQL source of truth.
+
+### Redis Streams
+
+After a user is persisted, the API attempts to publish a `user.created` event. The consumer reads new entries through a Redis consumer group and upserts an audit record into its own database. It acknowledges an event after a successful upsert.
+
+Invalid events and database-processing failures are copied to `stream:user.created:dlq` and then acknowledged. Publishing is not transactional with the API database: if event publication fails, user creation still succeeds and the failure is logged.
+
+## Authentication and authorization
+
+`POST /auth/login` verifies a bcrypt password hash and returns an HS256 JWT. Protected requests use:
+
+```http
+Authorization: Bearer <token>
+```
+
+The token contains the user ID in `sub`, the role in `role`, and standard issued-at and expiration timestamps.
+
+| Role | Permissions |
+| --- | --- |
+| `admin` | Create and list users; create, read, update, and delete fruits |
+| `user` | Read fruits |
+
+## API endpoints
+
+| Method | Endpoint | Access | Behavior |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | Returns plain-text `ok` |
+| `POST` | `/auth/login` | Public | Returns a JWT for valid credentials |
+| `POST` | `/users` | Admin | Creates a user and attempts to publish an event |
+| `GET` | `/users` | Admin | Lists users without password hashes |
+| `POST` | `/fruits` | Admin | Creates a fruit and returns `201` with `Location` |
+| `GET` | `/fruits` | Admin or user | Lists fruits using the Redis cache |
+| `GET` | `/fruits/{id}` | Admin or user | Returns one fruit |
+| `PUT` | `/fruits/{id}` | Admin | Replaces editable fields and returns `204` |
+| `DELETE` | `/fruits/{id}` | Admin | Deletes a fruit and returns `204` |
+
+### Response envelopes
+
+Successful JSON responses are wrapped in `data`:
 
 ```json
 {
   "data": {
-    // ... conteúdo específico da resposta
+    "id": "9ac68a72-3e82-46f4-bb5b-e416f14669b7",
+    "name": "banana",
+    "price": 3.5,
+    "quantity": 10
   }
 }
 ```
 
-**Exemplos:**
-
-- **Login:** `{ "data": { "access_token": "...", "token_type": "Bearer", "expires_in": 3600 } }`
-- **Criar usuário:** `{ "data": { "id": "...", "username": "...", "role": "..." } }`
-- **Listar frutas:** `{ "data": [ { "id": "...", "name": "...", ... }, ... ] }`
-
-### ❌ Resposta de Erro
-
-```json
-{
-  "error": {
-    "code": "ERROR_CODE",
-    "message": "Descrição do erro",
-    "details": null
-  }
-}
-```
-
-**Códigos de Erro Padrão:**
-
-| Código | Status HTTP | Descrição |
-|--------|-----------|-----------|
-| `VALIDATION_ERROR` | 400 | Validação falhou (campo inválido) |
-| `UNAUTHORIZED` | 401 | Token inválido ou ausente |
-| `FORBIDDEN` | 403 | Permissão insuficiente |
-| `NOT_FOUND` | 404 | Recurso não encontrado |
-| `CONFLICT` | 409 | Conflito (ex: usuário já existe) |
-| `INTERNAL_SERVER_ERROR` | 500 | Erro no servidor |
-
-**Exemplos:**
-
-```json
-{
-  "error": {
-    "code": "UNAUTHORIZED",
-    "message": "invalid or expired token"
-  }
-}
-```
+Errors are wrapped in `error`:
 
 ```json
 {
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "invalid request parameters",
-    "details": { "field": "username" }
+    "message": "fruit name is required"
   }
 }
 ```
 
-**Implementação:** [internal/httpx/response.go](internal/httpx/response.go)
+The handlers use the following error codes where applicable: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `METHOD_NOT_ALLOWED`, and `INTERNAL_SERVER_ERROR`.
 
----
+## Local Development and Security
 
-## �📨 Comunicação Assíncrona com Redis Streams
+Requirements:
 
-Um dos pontos diferenciais do projeto! Quando um novo usuário é criado, um evento é publicado para processamento assíncrono:
+- Docker with Docker Compose v2.
+- Go 1.24.0 or a compatible newer toolchain for local validation outside Docker.
+- `curl` and optionally `jq` for the examples.
 
-### Por que Redis Streams?
+Create the local environment file before starting the stack:
 
-Já temos Redis no projeto, é confiável, oferece consumer groups e não requer infraestrutura extra.
-
-### Fluxo de Eventos
-
-```
-┌─────────────────────────────────────────────────────────┐
-│ 1. API cria usuário (POST /users)                       │
-└────────┬────────────────────────────────────────────────┘
-         │
-┌────────▼────────────────────────────────────────────────┐
-│ 2. UserService publica evento em "stream:user.created"  │
-│    Payload: { user_id, username, role }                │
-└────────┬────────────────────────────────────────────────┘
-         │
-    ┌────▼─────────────────────────────────┐
-    │ Redis Streams                        │
-    │ "stream:user.created" (fila)         │
-    └────┬─────────────────────────────────┘
-         │
-┌────────▼────────────────────────────────────────────────┐
-│ 3. Consumer (microserviço) lê via XREADGROUP           │
-│    Consumer Group: "user-audit-group"                   │
-└────────┬────────────────────────────────────────────────┘
-         │
-┌────────▼────────────────────────────────────────────────┐
-│ 4. Consumer persiste dados em Postgres separado         │
-│    Tabela: user_audit (log de criações)                │
-└────────┬────────────────────────────────────────────────┘
-         │
-┌────────▼────────────────────────────────────────────────┐
-│ 5. Consumer faz ACK da mensagem                         │
-│    Mensagem removida da fila                            │
-└─────────────────────────────────────────────────────────┘
+```bash
+cp .env.example .env
 ```
 
-### Isolamento Real entre Serviços
+Every credential in `.env.example` is fictitious and intended exclusively for local development. Never use these values in production or any shared environment. The file uses conspicuous `CHANGE_ME_LOCAL_ONLY` placeholders so that local operators consciously choose their own values.
 
-- 🗄️ **Banco de dados separado** para o consumer
-- 📡 **Comunicação exclusivamente via eventos** (Redis Streams)
-- 🔄 **Sem acoplamento** entre API e Consumer
-- ✅ **Consumer pode estar offline** sem perder eventos
+`JWT_SECRET` is required by the API and must be replaced with a long, cryptographically random secret in every real environment. The database passwords and seeded administrator password must also be replaced. The provided Compose stack runs Redis without authentication for local convenience and must not be treated as a production deployment template.
 
----
-
-## 🗄️ Banco de Dados
-
-### PostgreSQL com Migrations Versionadas
-
-Dois bancos PostgreSQL separados:
-
-1. **API Database** — Usuários e frutas
-   - Migrations: `migrations/`
-   - Tabelas: `users`, `fruits`
-
-2. **Consumer Database** — Audit log de usuários
-   - Migrations: `consumer_migrations/`
-   - Tabelas: `user_audit`
-
-### Seed Idempotente
-
-Script de seed cria automaticamente usuário **admin** (idempotente):
-- Username: `admin`
-- Password: `admin123`
-- Role: `admin`
-
-Executa automaticamente no primeiro start via `docker-compose.yml`.
-
----
-
-## 🐳 Docker Compose
-
-Todos os serviços sobem com um único comando, sem configuração manual:
+Start all databases, migrations, the seed, the API, and the consumer:
 
 ```bash
 docker compose up --build
 ```
 
-### Serviços Incluídos
-
-| Serviço | Porta | Descrição |
-|---------|-------|-----------|
-| **api** | `8080` | API HTTP (Go) |
-| **consumer** | — | Microserviço consumer (sem porta) |
-| **postgres-api** | `5432` | BD para API |
-| **postgres-consumer** | `5433` | BD para Consumer |
-| **redis** | `6379` | Cache + Streams |
-| **migrate-api** | — | Executa migrations (API) |
-| **migrate-consumer** | — | Executa migrations (Consumer) |
-| **seed** | — | Cria usuário admin |
-
----
-
-## 🚀 Como Rodar o Projeto
-
-### Quick Start (Makefile)
+Run it in the background if preferred:
 
 ```bash
-make dev          # Inicia tudo
-make test         # Roda testes
-make logs         # Mostra logs
-make down         # Para tudo
-make clean        # Remove containers e volumes
+docker compose up --build -d
+docker compose logs -f api consumer
 ```
 
-Ou execute manualmente:
-
-### 1️⃣ Subir Tudo
+Check the API:
 
 ```bash
-docker compose up --build
+curl http://localhost:8080/health
 ```
 
-Aguarde até ver:
-```
-api_1       | Server listening on :8080
-consumer_1  | Connected to Redis, starting consumer...
-```
-
-### 2️⃣ Login (Admin)
+Stop the stack without deleting database volumes:
 
 ```bash
-curl -s -X POST http://localhost:8080/auth/login \
+docker compose down
+```
+
+Delete local containers and volumes when a clean database is required:
+
+```bash
+docker compose down -v
+```
+
+Run the automated tests:
+
+```bash
+go test ./...
+```
+
+Run static analysis:
+
+```bash
+go vet ./...
+```
+
+The repository also provides equivalent convenience targets:
+
+```bash
+make dev
+make test
+make logs
+make down
+make clean
+```
+
+### Local administrator login
+
+The seed creates the configured administrator only when that username does not already exist. Load the local variables and request a token:
+
+```bash
+set -a
+. ./.env
+set +a
+
+TOKEN=$(curl -s -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin123"}' | jq
+  -d "{\"username\":\"${ADMIN_USERNAME}\",\"password\":\"${ADMIN_PASSWORD}\"}" \
+  | jq -r '.data.access_token')
 ```
 
-Resposta:
-```json
-{
-  "data": {
-    "access_token": "eyJhbGciOiJIUzI1NiIs...",
-    "token_type": "Bearer",
-    "expires_in": 3600
-  }
-}
-```
-
-**Copie o `access_token` para os próximos passos:**
-```bash
-export TOKEN="seu_token_aqui"
-```
-
-### 3️⃣ Criar Usuário (Admin)
-
-```bash
-curl -X POST http://localhost:8080/users \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "bob",
-    "password": "password123",
-    "role": "user"
-  }' | jq
-```
-
-Resposta:
-```json
-{
-  "data": {
-    "id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-    "username": "bob",
-    "role": "user",
-    "created_at": "2026-01-26T10:30:45Z",
-    "updated_at": "2026-01-26T10:30:45Z"
-  }
-}
-```
-
-> **Nota:** Evento de criação de usuário foi publicado no Redis Streams. Consumer está processando!
-
-### 4️⃣ Criar Fruta (Admin)
+Create and list a fruit:
 
 ```bash
 curl -X POST http://localhost:8080/fruits \
-  -H "Authorization: Bearer $TOKEN" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "banana",
-    "price": 3.50,
-    "quantity": 10
-  }'
-```
+  -d '{"name":"banana","price":3.50,"quantity":10}'
 
-> Cache é **invalidado** automaticamente!
-
-### 5️⃣ Listar Frutas (Admin ou User)
-
-```bash
 curl http://localhost:8080/fruits \
-  -H "Authorization: Bearer $TOKEN" | jq
+  -H "Authorization: Bearer ${TOKEN}"
 ```
 
-Resposta (com cache):
-```json
-{
-  "data": [
-    {
-      "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-      "name": "banana",
-      "price": 3.50,
-      "quantity": 10,
-      "created_at": "2026-01-26T10:32:15Z",
-      "updated_at": "2026-01-26T10:32:15Z"
-    }
-  ]
-}
-```
+### Configuration reference
 
-### 6️⃣ Listar Usuários (Admin)
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `API_POSTGRES_DB` | Compose | API PostgreSQL database name |
+| `API_POSTGRES_USER` | Compose | API PostgreSQL user |
+| `API_POSTGRES_PASSWORD` | Compose | API PostgreSQL password |
+| `DB_DSN` | API, seed, migration | API PostgreSQL connection string |
+| `AUDIT_POSTGRES_DB` | Compose | Audit PostgreSQL database name |
+| `AUDIT_POSTGRES_USER` | Compose | Audit PostgreSQL user |
+| `AUDIT_POSTGRES_PASSWORD` | Compose | Audit PostgreSQL password |
+| `AUDIT_DB_DSN` | Consumer, migration | Audit PostgreSQL connection string |
+| `REDIS_ADDR` | API, consumer | Redis host and port |
+| `USER_CREATED_STREAM` | API, consumer | User-created stream name |
+| `USER_CREATED_DLQ` | Consumer | Dead-letter stream name |
+| `USER_CREATED_GROUP` | Consumer | Redis consumer group name |
+| `USER_CREATED_CONSUMER` | Consumer | Consumer instance name |
+| `STREAM_START_ID` | Consumer | Initial group position (`$` for new events, `0` for history) |
+| `PORT` | API, Compose | HTTP listen and published port |
+| `JWT_SECRET` | API | HS256 signing and verification secret |
+| `JWT_TTL` | API | Token duration in Go duration syntax |
+| `ADMIN_USERNAME` | Seed | Local administrator username |
+| `ADMIN_PASSWORD` | Seed | Local administrator password |
+
+## Testing and CI
+
+The current suite covers:
+
+- Authentication, user, and fruit application services.
+- Cache hits, misses, population, and invalidation behavior through fakes.
+- HTTP handlers and status-code mapping.
+- JWT and RBAC middleware.
+- In-memory user repository concurrency behavior.
+- PostgreSQL repository SQL and error paths through `go-sqlmock`.
+
+The GitHub Actions workflow runs on every push and pull request. It installs the Go version declared in `go.mod`, restores the Go dependency/build cache, downloads modules, runs `go vet ./...`, and runs `go test ./...`.
+
+The test suite does not currently start PostgreSQL, Redis, Docker Compose, or the consumer process, so end-to-end behavior remains a manual validation responsibility.
+
+## Operational inspection
+
+Inspect stream and consumer-group state:
 
 ```bash
-curl http://localhost:8080/users \
-  -H "Authorization: Bearer $TOKEN" | jq
+docker compose exec redis redis-cli XLEN stream:user.created
+docker compose exec redis redis-cli XINFO GROUPS stream:user.created
+docker compose exec redis redis-cli XPENDING stream:user.created group:user-audit
+docker compose exec redis redis-cli XRANGE stream:user.created:dlq - +
 ```
 
----
-
-## 🧪 Exemplos Completos de Testes
-
-### ✅ Teste de Sucesso: Criar Fruta (Admin)
+Inspect the databases using variables loaded from `.env`:
 
 ```bash
-curl -X POST http://localhost:8080/fruits \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "maçã",
-    "price": 2.50,
-    "quantity": 15
-  }' | jq
+docker compose exec api-postgres \
+  psql -U "${API_POSTGRES_USER}" -d "${API_POSTGRES_DB}" \
+  -c "SELECT id, username, role, created_at FROM users ORDER BY created_at DESC;"
+
+docker compose exec consumer-postgres \
+  psql -U "${AUDIT_POSTGRES_USER}" -d "${AUDIT_POSTGRES_DB}" \
+  -c "SELECT * FROM user_audit ORDER BY created_at DESC;"
 ```
 
-Resposta (201 Created):
-```json
-{
-  "data": {
-    "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-    "name": "maçã",
-    "price": 2.50,
-    "quantity": 15,
-    "created_at": "2026-01-26T10:35:00Z",
-    "updated_at": "2026-01-26T10:35:00Z"
-  }
-}
-```
-
-### ❌ Teste de Token Inválido (401 Unauthorized)
-
-Usando token expirado ou inválido:
+Inspect the fruit-list cache:
 
 ```bash
-curl -X GET http://localhost:8080/fruits \
-  -H "Authorization: Bearer token_invalido_ou_expirado" \
-  -H "Content-Type: application/json"
+docker compose exec redis redis-cli GET cache:fruits:list:v1
 ```
 
-Resposta (401 Unauthorized):
-```json
-{
-  "error": {
-    "code": "UNAUTHORIZED",
-    "message": "invalid or expired token"
-  }
-}
-```
-
-**Sem token nenhum:**
-
-```bash
-curl -X GET http://localhost:8080/fruits
-```
-
-Resposta (401 Unauthorized):
-```json
-{
-  "error": {
-    "code": "UNAUTHORIZED",
-    "message": "missing authorization header"
-  }
-}
-```
-
-### ❌ Teste de Falha de Autorização (403 Forbidden)
-
-Usuário comum tentando criar fruta (requer admin):
-
-```bash
-# Primeiro, criar um usuário comum
-curl -X POST http://localhost:8080/users \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "alice",
-    "password": "password123",
-    "role": "user"
-  }' | jq
-
-# Fazer login como usuário comum
-USER_TOKEN=$(curl -s -X POST http://localhost:8080/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"password123"}' | jq -r '.access_token')
-
-# Tentar criar fruta (vai falhar com 403)
-curl -X POST http://localhost:8080/fruits \
-  -H "Authorization: Bearer $USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "laranja",
-    "price": 1.50,
-    "quantity": 20
-  }'
-```
-
-Resposta (403 Forbidden):
-```json
-{
-  "error": {
-    "code": "FORBIDDEN",
-    "message": "insufficient permissions for this operation"
-  }
-}
-```
-
-### ✏️ Teste de Atualização (Update)
-
-```bash
-# Primeiro, obter o ID de uma fruta existente
-FRUIT_ID=$(curl -s http://localhost:8080/fruits \
-  -H "Authorization: Bearer $TOKEN" | jq -r '.[0].id')
-
-# Atualizar a fruta
-curl -X PUT http://localhost:8080/fruits/$FRUIT_ID \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "maçã verde",
-    "price": 2.75,
-    "quantity": 20
-  }' | jq
-```
-
-Resposta (200 OK):
-```json
-{
-  "data": {
-    "id": "a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p",
-    "name": "maçã verde",
-    "price": 2.75,
-    "quantity": 20,
-    "created_at": "2026-01-26T10:35:00Z",
-    "updated_at": "2026-01-26T11:00:00Z"
-  }
-}
-```
-
-> **Importante:** Cache é **invalidado** automaticamente após UPDATE.
-
-### 🗑️ Teste de Deleção (Delete)
-
-```bash
-# Deletar uma fruta
-curl -X DELETE http://localhost:8080/fruits/$FRUIT_ID \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Resposta (204 No Content):
-```
-(sem corpo de resposta)
-```
-
-**Verificar se foi deletada:**
-
-```bash
-curl http://localhost:8080/fruits/$FRUIT_ID \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Resposta (404 Not Found):
-```json
-{
-  "error": {
-    "code": "NOT_FOUND",
-    "message": "fruit not found"
-  }
-}
-```
-
-> **Importante:** Cache é **invalidado** automaticamente após DELETE.
-
-### 🚫 Teste: Atualizar/Deletar sem Permissão (403 Forbidden)
-
-```bash
-# Como usuário comum, tentar atualizar fruta
-curl -X PUT http://localhost:8080/fruits/$FRUIT_ID \
-  -H "Authorization: Bearer $USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "nova",
-    "price": 5.00,
-    "quantity": 30
-  }'
-```
-
-Resposta (403 Forbidden):
-```json
-{
-  "error": {
-    "code": "FORBIDDEN",
-    "message": "insufficient permissions for this operation"
-  }
-}
-```
-
-```bash
-# Como usuário comum, tentar deletar fruta
-curl -X DELETE http://localhost:8080/fruits/$FRUIT_ID \
-  -H "Authorization: Bearer $USER_TOKEN"
-```
-
-Resposta (403 Forbidden):
-```json
-{
-  "error": {
-    "code": "FORBIDDEN",
-    "message": "insufficient permissions for this operation"
-  }
-}
-```
-
----
-
-## 🧪 Testes
-
-Services são testados com repositório em memória, garantindo:
-
-- ✅ Testes rápidos
-- ✅ Sem dependência de BD real
-- ✅ Sem efeitos colaterais
-
-Exemplo:
-```bash
-go test ./internal/services -v
-```
-
-Resultado esperado:
-```
-=== RUN   TestUserServiceCreate
---- PASS: TestUserServiceCreate (0.05s)
-=== RUN   TestFruitServiceList
---- PASS: TestFruitServiceList (0.10s)
-ok      fruit-store-api/internal/services       0.15s
-```
-
----
-
-## 🔄 Testes do Consumer (Eventos e Auditoria)
-
-### 📡 Verificar Stream de Eventos
-
-Após criar um novo usuário, um evento é publicado no Redis Streams. Verifique:
-
-**Listar eventos no stream:**
-
-```bash
-docker exec -it redis redis-cli XLEN stream:user.created
-```
-
-Resultado (número de eventos):
-```
-(integer) 3
-```
-
-**Ver últimos 5 eventos com detalhes:**
-
-```bash
-docker exec -it redis redis-cli XREVRANGE stream:user.created + COUNT 5
-```
-
-Resultado:
-```
-1) 1) "1674820445000-0"
-   2) 1) "user_id"
-      2) "f47ac10b-58cc-4372-a567-0e02b2c3d479"
-      3) "username"
-      4) "bob"
-      5) "role"
-      6) "user"
-
-2) 1) "1674820440000-0"
-   2) 1) "user_id"
-      2) "abc12def-ghij-klmn-opqr-stuv12wx34yz"
-      3) "username"
-      4) "alice"
-      5) "role"
-      6) "user"
-```
-
-**Monitorar stream em tempo real:**
-
-```bash
-docker exec -it redis redis-cli XREAD BLOCK 0 STREAMS stream:user.created $
-```
-
-(Crie um novo usuário em outro terminal para ver o evento chegar)
-
-### 📊 Verificar Auditoria Populada (user_audit)
-
-O consumer processa eventos e persiste na tabela `user_audit` do banco separado:
-
-**Listar todos os registros auditados:**
-
-```bash
-docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT * FROM user_audit ORDER BY created_at DESC;"
-```
-
-Resultado:
-```
-                  id                  | user_id                              |  username  | role |           created_at
---------------------------------------+--------------------------------------+------------+------+-------------------------------
- a1b2c3d4-e5f6-4g7h-8i9j-0k1l2m3n4o5p | f47ac10b-58cc-4372-a567-0e02b2c3d479 | bob        | user | 2026-01-26 10:30:45.123456
- b2c3d4e5-f6g7-4h8i-9j0k-1l2m3n4o5p6q | abc12def-ghij-klmn-opqr-stuv12wx34yz | alice      | user | 2026-01-26 10:28:30.654321
- (2 rows)
-```
-
-**Contar total de usuários auditados:**
-
-```bash
-docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT COUNT(*) FROM user_audit;"
-```
-
-Resultado:
-```
- count
--------
-     2
-(1 row)
-```
-
-**Filtrar por role:**
-
-```bash
-docker exec -it postgres-consumer psql -U audit_user -d user_audit -c "SELECT username, role, created_at FROM user_audit WHERE role = 'admin' ORDER BY created_at DESC;"
-```
-
-### 🔗 Verificar Consumer Group
-
-O consumer usa XREADGROUP com um consumer group para garantir que mensagens não sejam perdidas:
-
-**Listar consumer groups:**
-
-```bash
-docker exec -it redis redis-cli XINFO GROUPS stream:user.created
-```
-
-Resultado:
-```
-1)  1) "name"
-    2) "user-audit-group"
-    3) "consumers"
-    4) (integer) 1
-    5) "pending"
-    6) (integer) 0
-    7) "last-delivered-id"
-    8) "1674820445000-0"
-```
-
-**Verificar pendências (mensagens não confirmadas):**
-
-```bash
-docker exec -it redis redis-cli XPENDING stream:user.created user-audit-group
-```
-
-Se retornar 0, significa que todas as mensagens foram processadas com sucesso.
-
-### ⚠️ Dead Letter Queue (DLQ) - Mensagens Falhadas
-
-Se a API ou o consumer falharem, as mensagens podem não ser processadas. Para capturar esses casos:
-
-**Monitorar logs do consumer:**
-
-```bash
-docker compose logs -f consumer
-```
-
-Procure por mensagens de erro como:
-```
-[ERROR] Failed to process user event: {id: "...", error: "connection refused"}
-```
-
-**Estratégia de DLQ (recomendação):**
-
-Mesmo sem implementação de DLQ formal, o Redis Streams oferece:
-- ✅ **Persistência:** Mensagens não são perdidas se consumer cair
-- ✅ **Reconsumption:** Consumer lê desde última ID confirmada
-- ✅ **Timeout:** Se consumer não confirmay (ACK) em tempo, mensagem fica pendente
-
-**Para implementar DLQ robusto, considere:**
-
-```bash
-# Mover mensagens problemáticas manualmente para DLQ
-docker exec -it redis redis-cli XADD stream:user.created.dlq "*" error "failed to process" original_id "1674820445000-0"
-
-# Listar mensagens na DLQ
-docker exec -it redis redis-cli XRANGE stream:user.created.dlq - +
-```
-
-### 📈 Teste Completo: Create User → Event → Auditoria
-
-```bash
-# 1. Contar eventos antes
-BEFORE=$(docker exec -it redis redis-cli XLEN stream:user.created)
-echo "Eventos antes: $BEFORE"
-
-# 2. Contar auditoria antes
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT COUNT(*) FROM user_audit;"
-
-# 3. Criar novo usuário
-curl -X POST http://localhost:8080/users \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "testuser",
-    "password": "test123",
-    "role": "user"
-  }' | jq
-
-# 4. Aguardar um pouco para consumer processar
-sleep 2
-
-# 5. Contar eventos depois
-AFTER=$(docker exec -it redis redis-cli XLEN stream:user.created)
-echo "Eventos depois: $AFTER"
-
-# 6. Verificar nova auditoria
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT * FROM user_audit ORDER BY created_at DESC LIMIT 1;"
-```
-
-Resultado esperado:
-- Eventos incrementaram em 1
-- Novo registro apareceu em user_audit
-- Timestamps combinam
-
----
-
-## 🧠 Decisões Técnicas Importantes
-
-### 1. Redis Streams ao invés de Pub/Sub
-
-- ✅ **Persistência:** Mensagens não são perdidas se consumer estiver offline
-- ✅ **Consumer Groups:** Melhor controle de distribuição
-- ✅ **Simplicidade:** Menos complexo que RabbitMQ
-
-### 2. Cache no Service, não no Handler
-
-```go
-// ✅ BOM - Cache é regra de negócio
-func (s *FruitService) List(ctx context.Context) ([]Fruit, error) {
-    // Tenta pegar do cache
-    if fruits := s.cache.Get(ctx, "fruits"); fruits != nil {
-        return fruits, nil
-    }
-    // Busca no repositório
-    fruits := s.repo.List(ctx)
-    // Cacheia
-    s.cache.Set(ctx, "fruits", fruits)
-    return fruits
-}
-
-// ❌ RUIM - Handler não deve conhecer cache
-func (h *FruitHandler) List(w http.ResponseWriter, r *http.Request) {
-    cached := redis.Get("cache:fruits")
-    // ...
-}
-```
-
-### 3. PostgreSQL Separado no Consumer
-
-- 🔄 **Isolamento real:** Consumer tem seu próprio BD
-- 📊 **Escalabilidade:** Consumer pode ser replicado
-- 🛡️ **Resiliência:** Falha do consumer não afeta API
-- 🔍 **Auditoria:** Logs separados e rastreáveis
-
-### 4. Migrations Versionadas
-
-```bash
-migrations/
-├── 000001_create_users_table.up.sql
-├── 000001_create_users_table.down.sql
-├── 000002_create_fruits_table.up.sql
-└── 000002_create_fruits_table.down.sql
-```
-
-Vantagens:
-- 📝 Histórico completo de mudanças
-- ↩️ Rollback seguro
-- 📦 Reprodutível em qualquer ambiente
-
-### 5. Functional Options Pattern
-
-```go
-// Clean, flexível e tipo-seguro
-service := NewFruitService(
-    WithFruitRepo(repo),
-    WithFruitCache(cache),
-    WithFruitListTTL(30 * time.Second),
-)
-```
-
----
-
-## 📊 Endpoints da API
-
-### Autenticação
-
-| Método | Endpoint | Auth | Descrição |
-|--------|----------|------|-----------|
-| `POST` | `/auth/login` | ❌ | Login com username/password |
-
-### Usuários (Admin only)
-
-| Método | Endpoint | Auth | Descrição |
-|--------|----------|------|-----------|
-| `POST` | `/users` | ✅ | Criar novo usuário |
-| `GET` | `/users` | ✅ | Listar todos os usuários |
-
-### Frutas
-
-| Método | Endpoint | Auth | Role | Descrição |
-|--------|----------|------|------|-----------|
-| `POST` | `/fruits` | ✅ | Admin | Criar fruta |
-| `GET` | `/fruits` | ✅ | Admin/User | Listar frutas (cached) |
-| `GET` | `/fruits/{id}` | ✅ | Admin/User | Obter fruta por ID |
-| `PUT` | `/fruits/{id}` | ✅ | Admin | Atualizar fruta |
-| `DELETE` | `/fruits/{id}` | ✅ | Admin | Deletar fruta |
-
-### Health Check
-
-| Método | Endpoint | Auth | Descrição |
-|--------|----------|------|-----------|
-| `GET` | `/health` | ❌ | Status da API |
-
----
-
-## 🔍 Monitoring e Logs
-
-### Consumer
-
-```bash
-# Ver logs do consumer
-docker compose logs -f consumer
-
-# Verificar fila de eventos
-docker exec -it redis redis-cli XLEN stream:user.created
-```
-
-### API
-
-```bash
-# Ver logs da API
-docker compose logs -f api
-
-# Verificar cache
-docker exec -it redis redis-cli GET "cache:fruits:list:v1"
-```
-
-### PostgreSQL
-
-```bash
-# API Database
-docker exec -it postgres-api psql -U fruit_api_user -d fruit_store -c "SELECT * FROM users;"
-
-# Consumer Database
-docker exec -it postgres-consumer psql -U consumer_user -d consumer_audit -c "SELECT * FROM user_audit;"
-```
-
----
-
-## 📦 Dependências Principais
-
-```go
-github.com/google/uuid       // Geração de IDs
-github.com/lib/pq            // Driver PostgreSQL
-github.com/redis/go-redis/v9 // Cliente Redis
-golang-migrate               // Migrations
-// JWT e hashing implementados customizado
-```
-
----
-
-## 🚦 Status e Próximos Passos
-
-### ✅ Implementado
-
-- [x] Clean Architecture / Hexagonal
-- [x] Autenticação JWT
-- [x] Autorização por Roles
-- [x] Cache com Redis
-- [x] Redis Streams para eventos
-- [x] Microserviço consumer
-- [x] Migrations versionadas
-- [x] Docker Compose completo
-- [x] Seed idempotente
-- [x] Respostas JSON padronizadas (httpx package)
-- [x] Logging estruturado (slog - Go 1.21 stdlib)
-
-### 🔮 Possíveis Melhorias
-
-- [ ] Coverage de testes 80%+
-- [ ] OpenAPI/Swagger docs
-- [ ] Rate limiting middleware
-- [ ] Tracing distribuído (Jaeger)
-- [ ] GraphQL API (alternativa ao REST)
-
----
-
-## 📄 Licença
-
-MIT
-
----
-
-## 👨‍💻 Autor
-
-Desenvolvido com ❤️ seguindo princípios de Clean Architecture.
-
-**Perguntas? Sugestões?**  
-Abra uma issue! 🚀
+## Main dependencies
+
+| Dependency | Purpose |
+| --- | --- |
+| `github.com/golang-jwt/jwt/v5` | JWT creation and validation |
+| `github.com/google/uuid` | Entity and request identifiers |
+| `github.com/lib/pq` | PostgreSQL driver |
+| `github.com/redis/go-redis/v9` | Redis cache and Streams client |
+| `golang.org/x/crypto` | bcrypt password hashing |
+| `github.com/DATA-DOG/go-sqlmock` | PostgreSQL adapter tests |
+
+## Known limitations
+
+- Event publication and user persistence are not coordinated through an outbox or distributed transaction.
+- The consumer does not reclaim abandoned pending messages and sends database failures directly to the DLQ without an automated retry budget.
+- The automated suite has no Docker-backed integration or end-to-end tests.
+- The health endpoint confirms only that the HTTP process is serving; it does not report dependency readiness.
+- Redis authentication and TLS are not configured in the local Compose stack.
+- Rate limiting, OpenAPI documentation, distributed tracing, and a formal production deployment are not included.
+
+## License
+
+No license file is currently included in this repository.

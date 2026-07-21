@@ -3,15 +3,15 @@ services:
     image: postgres:16
     container_name: api-postgres
     environment:
-      POSTGRES_DB: fruit_store
-      POSTGRES_USER: fruit_user
-      POSTGRES_PASSWORD: fruit_pass
+      POSTGRES_DB: "${API_POSTGRES_DB:?API_POSTGRES_DB must be set in .env}"
+      POSTGRES_USER: "${API_POSTGRES_USER:?API_POSTGRES_USER must be set in .env}"
+      POSTGRES_PASSWORD: "${API_POSTGRES_PASSWORD:?API_POSTGRES_PASSWORD must be set in .env}"
     volumes:
       - api_pg_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fruit_user -d fruit_store"]
+      test: ["CMD-SHELL", "pg_isready -U ${API_POSTGRES_USER:?API_POSTGRES_USER must be set in .env} -d ${API_POSTGRES_DB:?API_POSTGRES_DB must be set in .env}"]
       interval: 2s
       timeout: 5s
       retries: 20
@@ -20,15 +20,15 @@ services:
     image: postgres:16
     container_name: consumer-postgres
     environment:
-      POSTGRES_DB: user_audit
-      POSTGRES_USER: audit_user
-      POSTGRES_PASSWORD: audit_pass
+      POSTGRES_DB: "${AUDIT_POSTGRES_DB:?AUDIT_POSTGRES_DB must be set in .env}"
+      POSTGRES_USER: "${AUDIT_POSTGRES_USER:?AUDIT_POSTGRES_USER must be set in .env}"
+      POSTGRES_PASSWORD: "${AUDIT_POSTGRES_PASSWORD:?AUDIT_POSTGRES_PASSWORD must be set in .env}"
     volumes:
       - consumer_pg_data:/var/lib/postgresql/data
     ports:
       - "5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U audit_user -d user_audit"]
+      test: ["CMD-SHELL", "pg_isready -U ${AUDIT_POSTGRES_USER:?AUDIT_POSTGRES_USER must be set in .env} -d ${AUDIT_POSTGRES_DB:?AUDIT_POSTGRES_DB must be set in .env}"]
       interval: 2s
       timeout: 5s
       retries: 20
@@ -56,7 +56,7 @@ services:
       - "-path"
       - "/migrations"
       - "-database"
-      - "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
+      - "${DB_DSN:?DB_DSN must be set in .env}"
       - "up"
     restart: "no"
 
@@ -66,9 +66,9 @@ services:
       dockerfile: ./build/seed/Dockerfile
     container_name: seed
     environment:
-      DB_DSN: "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
-      ADMIN_USERNAME: "admin"
-      ADMIN_PASSWORD: "admin123"
+      DB_DSN: "${DB_DSN:?DB_DSN must be set in .env}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:?ADMIN_USERNAME must be set in .env}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}"
     depends_on:
       migrate-api:
         condition: service_completed_successfully
@@ -80,12 +80,12 @@ services:
       dockerfile: ./build/api/Dockerfile
     container_name: api
     environment:
-      DB_DSN: "postgres://fruit_user:fruit_pass@api-postgres:5432/fruit_store?sslmode=disable"
-      REDIS_ADDR: "redis:6379"
-      USER_CREATED_STREAM: "stream:user.created"
-      PORT: "8080"
-      JWT_SECRET: "dev-secret-change-me"
-      JWT_TTL: "1h"
+      DB_DSN: "${DB_DSN:?DB_DSN must be set in .env}"
+      REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
+      USER_CREATED_STREAM: "${USER_CREATED_STREAM:-stream:user.created}"
+      PORT: "${PORT:-8080}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env}"
+      JWT_TTL: "${JWT_TTL:-1h}"
     depends_on:
       redis:
         condition: service_healthy
@@ -94,7 +94,7 @@ services:
       api-postgres:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${PORT:-8080}:${PORT:-8080}"
     restart: always
 
   consumer:
@@ -103,11 +103,13 @@ services:
       dockerfile: ./build/consumer/Dockerfile
     container_name: consumer
     environment:
-      AUDIT_DB_DSN: "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable"
-      REDIS_ADDR: "redis:6379"
-      USER_CREATED_STREAM: "stream:user.created"
-      USER_CREATED_GROUP: "group:user-audit"
-      USER_CREATED_CONSUMER: "consumer-1"
+      AUDIT_DB_DSN: "${AUDIT_DB_DSN:?AUDIT_DB_DSN must be set in .env}"
+      REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
+      USER_CREATED_STREAM: "${USER_CREATED_STREAM:-stream:user.created}"
+      USER_CREATED_DLQ: "${USER_CREATED_DLQ:-stream:user.created:dlq}"
+      USER_CREATED_GROUP: "${USER_CREATED_GROUP:-group:user-audit}"
+      USER_CREATED_CONSUMER: "${USER_CREATED_CONSUMER:-consumer-1}"
+      STREAM_START_ID: "${STREAM_START_ID:?STREAM_START_ID must be set in .env}"
     depends_on:
       redis:
         condition: service_healthy
@@ -129,7 +131,7 @@ services:
       - "-path"
       - "/migrations"
       - "-database"
-      - "postgres://audit_user:audit_pass@consumer-postgres:5432/user_audit?sslmode=disable"
+      - "${AUDIT_DB_DSN:?AUDIT_DB_DSN must be set in .env}"
       - "up"
     restart: "no"
 
