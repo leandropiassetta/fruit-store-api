@@ -33,7 +33,7 @@ func main() {
 	stream := getEnv("USER_CREATED_STREAM", "stream:user.created")
 	port := getEnv("PORT", "8080")
 
-	jwtSecret := getEnv("JWT_SECRET", "dev-secret-change-me")
+	jwtSecret := mustEnv("JWT_SECRET")
 	jwtTTL := getEnvDuration("JWT_TTL", time.Hour)
 
 	// Postgres (API)

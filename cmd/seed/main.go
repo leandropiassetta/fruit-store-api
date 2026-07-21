@@ -14,8 +14,8 @@ import (
 func main() {
 	dsn := mustEnv("DB_DSN")
 
-	adminUser := getEnv("ADMIN_USERNAME", "admin")
-	adminPass := getEnv("ADMIN_PASSWORD", "admin123") // senha default só pra dev/desafio
+	adminUser := mustEnv("ADMIN_USERNAME")
+	adminPass := mustEnv("ADMIN_PASSWORD")
 
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
@@ -60,13 +60,6 @@ func mustEnv(key string) string {
 		log.Fatalf("missing required env: %s", key)
 	}
 	return v
-}
-
-func getEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
 }
 
 func waitForDB(db *sql.DB, timeout time.Duration) error {

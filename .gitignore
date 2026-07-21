@@ -1,7 +1,7 @@
 # Binaries
-api
-consumer
-seed
+/api
+/consumer
+/seed
 *.exe
 *.exe~
 *.dll
@@ -31,8 +31,8 @@ go.work
 
 # Environment variables
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Temporary files
 tmp/
